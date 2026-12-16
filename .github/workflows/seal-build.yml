@@ -1,0 +1,29 @@
+name: seal-build
+
+# Sealed build: package the netty-codec-http jar. The test suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # setup-java cannot provision JDK 7; temurin 8 only donates its cacerts to the
+      # Zulu JDK 7u76 that .travis/seal-setup.sh installs (public jar: Build-Jdk 1.7.0_75).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+      - name: Package (tests run on Travis)
+        run: |
+          source .travis/seal-setup.sh
+          mvn -B -V -e clean package -DskipTests -pl codec-http -am \
+            -Dcheckstyle.skip=true -Danimal.sniffer.skip=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netty-codec-http-jar
+          path: codec-http/target/netty-codec-http-4.0.27.Final.jar
+          if-no-files-found: error

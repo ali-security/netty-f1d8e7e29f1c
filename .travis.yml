@@ -1,12 +1,48 @@
 language: java
-jdk:
-  - oraclejdk7
-  - openjdk7
-branches:
-  only:
-    - master
-    - 3
-    - 3.5
-before_install: 'mvn -version'
-install: 'mvn clean install -Pfull -DskipTests'
 
+# Sealed build: Travis no longer provisions oraclejdk7/openjdk7. The focal image's
+# openjdk8 only boots the VM; .travis/seal-setup.sh installs Zulu JDK 7u76 (the
+# public jars were built with JDK 1.7.0_75) and Maven 3.3.9, and points JAVA_HOME at them.
+dist: focal
+jdk:
+  - openjdk8
+
+env:
+  global:
+    - SEAL_JDK=zulu1.7.0_76-7.8.0.3-x86lx64
+    - SEAL_MAVEN=3.3.9
+    - SEAL_MVN_FLAGS="-B -V -e -Dcheckstyle.skip=true -Danimal.sniffer.skip=true -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn"
+
+# Sealed build: upstream's `branches: only: [master, 3, 3.5]` would skip the
+# sealed branch, so it is dropped. checkstyle and animal-sniffer are
+# lint/API-signature gates, not tests, so they are skipped via SEAL_MVN_FLAGS.
+# The lksctp-tools runtime plus the sctp kernel module let the testsuite's
+# SctpEchoTest open an SCTP channel instead of skipping on its isSctpSupported() assumption.
+addons:
+  apt:
+    packages:
+      - libsctp1
+      - lksctp-tools
+before_install:
+  - sudo modprobe sctp
+  - checksctp
+  - source .travis/seal-setup.sh
+install: mvn $SEAL_MVN_FLAGS clean install -Pfull -DskipTests
+
+# Sealed build: the testsuite's DEBUG logging (SSL echo stats per parameter set)
+# overflows Travis's 4 MB log cap, so each test class's console output goes to
+# target/surefire-reports/*-output.txt; the per-class "Tests run:" lines stay in the log.
+#
+# Sealed build: npn-boot and alpn-boot cannot share one bootclasspath (pom.xml
+# 'forcenpn' profile), so the default pass runs JdkSslEngineTest's ALPN tests and
+# skips its NPN ones. A second handler pass with -Dforcenpn=true puts npn-boot on
+# the bootclasspath and runs the four NPN tests; the first pass's report is kept
+# under another name so the summary counts both passes.
+script:
+  - mvn $SEAL_MVN_FLAGS test -Dmaven.test.redirectTestOutputToFile=true
+  - mv handler/target/surefire-reports/TEST-io.netty.handler.ssl.JdkSslEngineTest.xml handler/target/surefire-reports/TEST-io.netty.handler.ssl.JdkSslEngineTest-alpn-pass.xml
+  - mvn $SEAL_MVN_FLAGS test -pl handler -Dforcenpn=true -Dtest='JdkSslEngineTest#testNpn*' -DfailIfNoTests=false
+  - python3 .travis/surefire-summary.py
+
+# Sealed build: keep the job open until Travis has archived this run's test summary.
+after_script: bash .travis/wait-for-log.sh
