@@ -87,15 +87,37 @@ public abstract class AbstractDiskHttpData extends AbstractHttpData {
         File tmpFile;
         if (getBaseDirectory() == null) {
             // create a temporary file
-            tmpFile = File.createTempFile(getPrefix(), newpostfix);
+            tmpFile = createTempFile(getPrefix(), newpostfix, null);
         } else {
-            tmpFile = File.createTempFile(getPrefix(), newpostfix, new File(
+            tmpFile = createTempFile(getPrefix(), newpostfix, new File(
                     getBaseDirectory()));
         }
         if (deleteOnExit()) {
             tmpFile.deleteOnExit();
         }
         return tmpFile;
+    }
+
+    /**
+     * Creates a new temporary file that is only accessible by its owner, so uploads stored in a shared temporary
+     * directory are not readable by other local users.
+     */
+    private static File createTempFile(String prefix, String suffix, File directory) throws IOException {
+        final File file;
+        if (directory == null) {
+            file = File.createTempFile(prefix, suffix);
+        } else {
+            file = File.createTempFile(prefix, suffix, directory);
+        }
+
+        // Try to adjust the perms, if this fails there is not much else we can do...
+        if (!file.setReadable(false, false)) {
+            throw new IOException("Failed to set permissions on temporary file " + file);
+        }
+        if (!file.setReadable(true, true)) {
+            throw new IOException("Failed to set permissions on temporary file " + file);
+        }
+        return file;
     }
 
     @Override
