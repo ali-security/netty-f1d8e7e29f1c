@@ -19,6 +19,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.CharsetUtil;
+import io.netty.util.ReferenceCountUtil;
 import org.junit.Test;
 
 import static io.netty.handler.codec.http.HttpHeaders.Names.*;
@@ -112,6 +113,55 @@ public class HttpServerCodecTest {
         encodedRes.release();
 
         ch.finish();
+    }
+
+    @Test
+    public void testConnectionClosedAfterResponseWhenBothTransferEncodingAndContentLengthRfc9112() {
+        // We reject these requests by default.
+        EmbeddedChannel ch = new EmbeddedChannel(new HttpServerCodec());
+
+        String requestStr = "POST / HTTP/1.1\r\n" +
+                "Host: example.com\r\n" +
+                "Content-Length: 5\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "0\r\n\r\n";
+
+        assertTrue(ch.writeInbound(Unpooled.copiedBuffer(requestStr, CharsetUtil.US_ASCII)));
+
+        HttpRequest request = (HttpRequest) ch.readInbound();
+        assertTrue(request.getDecoderResult().isFailure());
+        assertThat(request.getDecoderResult().cause(), instanceOf(ContentLengthNotAllowedException.class));
+        assertFalse(ch.finish());
+    }
+
+    @Test
+    public void testConnectionClosedAfterResponseWhenBothTransferEncodingAndContentLengthRfc7230() {
+        // Leniency, or "RFC 7230" mode, can be configured but the connection is then closed after.
+        EmbeddedChannel ch = new EmbeddedChannel(new HttpServerCodec(false));
+
+        String requestStr = "POST / HTTP/1.1\r\n" +
+                "Host: example.com\r\n" +
+                "Content-Length: 5\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "0\r\n\r\n";
+
+        assertTrue(ch.writeInbound(Unpooled.copiedBuffer(requestStr, CharsetUtil.US_ASCII)));
+
+        HttpRequest request = (HttpRequest) ch.readInbound();
+        assertFalse(request.getDecoderResult().isFailure());
+        assertFalse(HttpHeaders.isKeepAlive(request));
+        LastHttpContent content = (LastHttpContent) ch.readInbound();
+        ReferenceCountUtil.release(content);
+
+        FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
+        HttpHeaders.setContentLength(response, 0);
+
+        assertTrue(ch.writeOutbound(response));
+        // Channel should be closed after the response is written
+        assertFalse(ch.isOpen());
+
+        ReferenceCountUtil.release(ch.readOutbound());
+        assertFalse(ch.finish());
     }
 
     private static ByteBuf prepareDataChunk(int size) {

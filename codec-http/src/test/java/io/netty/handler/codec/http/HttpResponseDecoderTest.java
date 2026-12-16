@@ -445,6 +445,66 @@ public class HttpResponseDecoderTest {
     }
 
     @Test
+    public void testChunkedNotLastInTransferEncoding() {
+        String responseStr = "HTTP/1.1 200 OK\r\n" +
+                "Transfer-Encoding: chunked, identity\r\n\r\n" +
+                "0\r\n\r\n";
+        EmbeddedChannel channel = new EmbeddedChannel(new HttpResponseDecoder());
+        assertTrue(channel.writeInbound(Unpooled.copiedBuffer(responseStr, CharsetUtil.US_ASCII)));
+        HttpResponse response = (HttpResponse) channel.readInbound();
+        assertTrue(response.getDecoderResult().isFailure());
+        assertThat(response.getDecoderResult().cause(), instanceOf(IllegalArgumentException.class));
+        assertFalse(channel.finish());
+    }
+
+    @Test
+    public void testContentLengthHeaderAndChunkedHttp11() {
+        String responseStr = "HTTP/1.1 200 OK\r\n" +
+                "Connection: close\r\n" +
+                "Content-Length: 5\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "0\r\n\r\n";
+        EmbeddedChannel channel = new EmbeddedChannel(new HttpResponseDecoder());
+        assertTrue(channel.writeInbound(Unpooled.copiedBuffer(responseStr, CharsetUtil.US_ASCII)));
+        HttpResponse response = (HttpResponse) channel.readInbound();
+        assertTrue(response.getDecoderResult().isFailure());
+        assertThat(response.getDecoderResult().cause(), instanceOf(ContentLengthNotAllowedException.class));
+        assertFalse(channel.finish());
+    }
+
+    @Test
+    public void testContentLengthHeaderAndChunkedHttp11RFC7230() {
+        String responseStr = "HTTP/1.1 200 OK\r\n" +
+                "Content-Length: 5\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "0\r\n\r\n";
+        EmbeddedChannel channel = new EmbeddedChannel(new HttpResponseDecoder(false));
+        assertTrue(channel.writeInbound(Unpooled.copiedBuffer(responseStr, CharsetUtil.US_ASCII)));
+        HttpResponse response = (HttpResponse) channel.readInbound();
+        assertFalse(response.getDecoderResult().isFailure());
+        assertTrue(response.headers().names().contains("Transfer-Encoding"));
+        assertTrue(response.headers().contains("Transfer-Encoding", "chunked", false));
+        assertFalse(response.headers().contains("Content-Length"));
+        LastHttpContent c = (LastHttpContent) channel.readInbound();
+        c.release();
+        assertFalse(channel.finish());
+    }
+
+    @Test
+    public void testContentLengthHeaderAndChunkedHttp10() {
+        String responseStr = "HTTP/1.0 200 OK\r\n" +
+                "Content-Length: 5\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "0\r\n\r\n";
+        EmbeddedChannel channel = new EmbeddedChannel(new HttpResponseDecoder());
+        assertTrue(channel.writeInbound(Unpooled.copiedBuffer(responseStr, CharsetUtil.US_ASCII)));
+        HttpResponse response = (HttpResponse) channel.readInbound();
+        assertTrue(response.getDecoderResult().isFailure());
+        assertThat(response.getDecoderResult().cause(), instanceOf(TransferEncodingNotAllowedException.class));
+        assertFalse(channel.finish());
+    }
+
+    @Test
     public void testResponseWithContentLengthFragmented() {
         byte[] data = ("HTTP/1.1 200 OK\r\n" +
                 "Content-Length: 10\r\n" +

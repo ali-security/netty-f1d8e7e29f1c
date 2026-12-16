@@ -107,6 +107,16 @@ public class HttpResponseDecoder extends HttpObjectDecoder {
         super(maxInitialLineLength, maxHeaderSize, maxChunkSize, true, validateHeaders);
     }
 
+    /**
+     * Creates a new instance with the default
+     * {@code maxInitialLineLength (4096)}, {@code maxHeaderSize (8192)}, and
+     * {@code maxChunkSize (8192)}, overriding the process-wide
+     * {@value HttpObjectDecoder#PROP_RFC9112_TRANSFER_ENCODING} setting for this decoder.
+     */
+    HttpResponseDecoder(boolean useRfc9112TransferEncoding) {
+        super(useRfc9112TransferEncoding, 4096, 8192, 8192, true, true);
+    }
+
     @Override
     protected HttpMessage createMessage(String[] initialLine) {
         return new DefaultHttpResponse(
